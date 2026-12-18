@@ -1,0 +1,10 @@
+external_id,vendor_name,amount,currency,record_date
+INV-1001,Acme Cloud,"$1,250.50",USD,2026-12-01
+INV-1002,Globex Systems,EUR 840.00,EUR,12/02/2026
+INV-1003,Initech Ops,310.25,,2026-12-03
+,Missing ID Corp,500.00,USD,2026-12-04
+INV-1005,Bad Date Co,200.00,USD,not-a-date
+INV-1006,Negative Charge,-45.00,USD,2026-12-05
+INV-1007,Zero Invoice,0.00,USD,2026-12-05
+INV-1008,Garbage Amount,N/A,USD,2026-12-06
+INV-1001,Acme Cloud,"$1,250.50",USD,2026-12-01
