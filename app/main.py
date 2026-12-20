@@ -1,44 +1,80 @@
-import uuid
-from fastapi import FastAPI, HTTPException, UploadFile, File
-from pydantic import BaseModel
-from app.db import check_db_health
+from __future__ import annotations
 
-app = FastAPI(
-    title="FDE Ops Copilot",
-    version="0.1.0",
-    description="Stage 1: Data plumbing, validation, and quarantine pipeline.",
+import io
+import uuid
+
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from pypdf import PdfReader
+
+from app.contracts import parse_csv_bytes, validate_rows
+from app.db import (
+    check_health,
+    get_quarantine_report,
+    insert_quarantined_rows,
+    upsert_valid_records,
 )
 
-
-class IngestStubResponse(BaseModel):
-    batch_id: str
-    status: str
-    filename: str
-    bytes_received: int
-    message: str
+app = FastAPI(title="FDE Ops Copilot API", version="0.3.0")
 
 
 @app.get("/health")
 def health():
-    try:
-        db_status = check_db_health()
-        return {
-            "status": "ok",
-            "db_connected": True,
-            **db_status,
-        }
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}")
+    return check_health()
 
 
-@app.post("/ingest", response_model=IngestStubResponse)
-async def ingest_stub(file: UploadFile = File(...)):
-    content = await file.read()
+@app.post("/ingest")
+async def ingest_file(file: UploadFile = File(...)):
+    filename = file.filename or "unknown"
+    lower_name = filename.lower()
+    raw_bytes = await file.read()
     batch_id = f"batch_{uuid.uuid4().hex[:8]}"
-    return IngestStubResponse(
-        batch_id=batch_id,
-        status="stub_received",
-        filename=file.filename or "unknown",
-        bytes_received=len(content),
-        message="Day 1 stub active. Day 2-3 will add Pydantic validation, quarantine routing, and upserts.",
+
+    if lower_name.endswith(".csv"):
+        rows = parse_csv_bytes(raw_bytes)
+        validation = validate_rows(rows)
+        accepted, db_duplicates = upsert_valid_records(
+            batch_id=batch_id,
+            records=validation.valid_records,
+        )
+        quarantined_count = insert_quarantined_rows(
+            batch_id=batch_id,
+            rows=validation.quarantined_rows,
+        )
+        return {
+            "batch_id": batch_id,
+            "filename": filename,
+            "file_type": "csv",
+            "total_seen": len(rows),
+            "accepted": accepted,
+            "quarantined": quarantined_count,
+            "duplicates_skipped": db_duplicates,
+        }
+
+    if lower_name.endswith(".pdf"):
+        try:
+            reader = PdfReader(io.BytesIO(raw_bytes))
+            pages = [page.extract_text() or "" for page in reader.pages]
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid PDF: {exc}") from exc
+
+        return {
+            "batch_id": batch_id,
+            "filename": filename,
+            "file_type": "pdf",
+            "page_count": len(pages),
+            "total_chars_extracted": sum(len(p) for p in pages),
+            "status": "parsed_ready_for_chunking",
+        }
+
+    raise HTTPException(
+        status_code=400,
+        detail="Unsupported file type. Upload a .csv or .pdf file.",
     )
+
+
+@app.get("/quarantine")
+def quarantine(
+    batch_id: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+):
+    return get_quarantine_report(batch_id=batch_id, limit=limit)
