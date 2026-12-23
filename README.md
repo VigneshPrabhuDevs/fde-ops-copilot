@@ -4,26 +4,11 @@ A production-grade, Dockerized Forward Deployed Engineering (FDE) AI Operations 
 
 Architecture Flow (Phase 1)
 
-  CSV / PDF Upload (POST /ingest)
-              │
-              ▼
-   ┌─────────────────────┐
-   │  Pydantic v2 Layer  │  Normalize currency, Decimal amounts, ISO dates
-   │   (app/contracts)   │  Catch within-batch duplicate external_ids
-   └──────────┬──────────┘
-              │
-      ┌───────┴────────────────┐
-      ▼                        ▼
-Valid Records          Malformed / Duplicate Rows
-      │                        │
-      ▼                        ▼
-PostgreSQL                 PostgreSQL
-ingested_records           quarantined_records
-(ON CONFLICT DO NOTHING)   (raw_payload + error_reason + batch_id)
-      │                        │
-      └───────┬────────────────┘
-              ▼
-   Batch Summary & Audit (GET /quarantine)
+flowchart LR
+  A["CSV / PDF Upload<br/>POST /ingest"] --> B["Pydantic v2<br/>Normalize & Split"]
+  B --> C["PostgreSQL<br/>ingested_records<br/>(ON CONFLICT DO NOTHING)"]
+  B --> D["PostgreSQL<br/>quarantined_records<br/>(raw_payload + error)"]
+  D --> E["Audit API<br/>GET /quarantine"]
 
 
 Quickstart
