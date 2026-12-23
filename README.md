@@ -1,139 +1,126 @@
-fde-ops-copilot
+# fde-ops-copilot
 
-A production-grade, Dockerized Forward Deployed Engineering (FDE) AI Operations Copilot built with FastAPI, PostgreSQL (pgvector), and Pydantic v2. It turns messy operational CSVs and multi-page PDFs into idempotent, auditable records—laying the foundation for hybrid RAG, automated evaluations, and Cloud Run deployment.
+A production-grade, Dockerized Forward Deployed Engineering (FDE) AI Operations Copilot built with **FastAPI**, **PostgreSQL (`pgvector`)**, and **Pydantic v2**. It turns messy operational CSVs and multi-page PDFs into idempotent, auditable records—laying the foundation for hybrid RAG, automated evaluations, and Cloud Run deployment.
 
-Architecture Flow (Phase 1)
+## Architecture Flow (Phase 1)
 
+```mermaid
 flowchart LR
-  A["CSV / PDF Upload<br/>POST /ingest"] --> B["Pydantic v2<br/>Normalize & Split"]
+  A["CSV / PDF Upload<br/>POST /ingest"] --> B["Pydantic v2 Layer<br/>Normalize & Split"]
   B --> C["PostgreSQL<br/>ingested_records<br/>(ON CONFLICT DO NOTHING)"]
   B --> D["PostgreSQL<br/>quarantined_records<br/>(raw_payload + error)"]
   D --> E["Audit API<br/>GET /quarantine"]
+```
 
+## Quickstart
 
-Quickstart
+### 1. Configure Environment
 
-1. Configure Environment
-
+```bash
 cp .env.example .env
+```
 
+### 2. Start Services with Docker Compose
 
-2. Start Services with Docker Compose
-
+```bash
 docker compose up --build -d
-
+```
 
 Verify both containers are running and check API health:
 
+```bash
 docker compose ps
 curl -s http://localhost:8000/health | python3 -m json.tool
+```
 
+### 3. Run Unit Tests Locally
 
-3. Run Unit Tests Locally
-
-python -m pip install -r requirements.txt
-python fixtures/generate_sample_pdf.py
+```bash
 python -m pytest -v
+```
 
+## Idempotent Ingestion Proof (Phase 1 Exit Gate)
 
-Idempotency & Quarantine Proof
+Re-ingesting the same 9-row messy CSV (`fixtures/dirty_invoices.csv`) twice produces **zero duplicate valid records** in PostgreSQL:
 
-Re-ingesting the exact same 9-row messy file (fixtures/dirty_invoices.csv) twice produces zero duplicate valid records.
+### Run 1 — First Upload
 
-Run 1 — First Upload
+```bash
+curl -s -X POST http://localhost:8000/ingest \
+  -F "file=@fixtures/dirty_invoices.csv" | python3 -m json.tool
+```
 
-curl -s -X POST http://localhost:8000/ingest -F "file=@fixtures/dirty_invoices.csv" | python3 -m json.tool
-
-
+```json
 {
-    "batch_id": "batch_06edacd1",
-    "filename": "dirty_invoices.csv",
-    "file_type": "csv",
-    "total_seen": 9,
-    "accepted": 3,
-    "quarantined": 6,
-    "duplicates_skipped": 0
+  "batch_id": "batch_06edacd1",
+  "filename": "dirty_invoices.csv",
+  "file_type": "csv",
+  "total_seen": 9,
+  "accepted": 3,
+  "quarantined": 6,
+  "duplicates_skipped": 0
 }
+```
 
+### Run 2 — Duplicate Upload (Same File)
 
-Run 2 — Duplicate Re-Upload
+```bash
+curl -s -X POST http://localhost:8000/ingest \
+  -F "file=@fixtures/dirty_invoices.csv" | python3 -m json.tool
+```
 
-curl -s -X POST http://localhost:8000/ingest -F "file=@fixtures/dirty_invoices.csv" | python3 -m json.tool
-
-
+```json
 {
-    "batch_id": "batch_6fc63b92",
-    "filename": "dirty_invoices.csv",
-    "file_type": "csv",
-    "total_seen": 9,
-    "accepted": 0,
-    "quarantined": 6,
-    "duplicates_skipped": 3
+  "batch_id": "batch_6fc63b92",
+  "filename": "dirty_invoices.csv",
+  "file_type": "csv",
+  "total_seen": 9,
+  "accepted": 0,
+  "quarantined": 6,
+  "duplicates_skipped": 3
 }
+```
 
+### Audit Quarantined Rows
 
-Inspect PostgreSQL & Quarantine Audit
-
-# Confirm only 3 canonical rows exist in ingested_records
-docker compose exec -T db psql -U fde_user -d fde_ops -c \
-  "SELECT external_id, vendor_name, amount, currency, record_date FROM ingested_records ORDER BY external_id;"
-
-# Inspect rejected rows with raw_payload and field-level error reasons
+```bash
 curl -s http://localhost:8000/quarantine | python3 -m json.tool
+```
 
+### Upload Multi-Page PDF
 
- external_id |   vendor_name   | amount  | currency | record_date
--------------+-----------------+---------+----------+-------------
- INV-1001    | Acme Cloud      | 1250.50 | USD      | 2026-12-01
- INV-1002    | Globex Systems  |  840.00 | EUR      | 2026-12-02
- INV-1003    | Initech Ops     |  310.25 | USD      | 2026-12-03
-(3 rows)
+```bash
+curl -s -X POST http://localhost:8000/ingest \
+  -F "file=@fixtures/sample_ops_report.pdf" | python3 -m json.tool
+```
 
+## Project Structure
 
-PDF Extraction Check
-
-curl -s -X POST http://localhost:8000/ingest -F "file=@fixtures/sample_ops_report.pdf" | python3 -m json.tool
-
-
-Tech Stack
-
-API: FastAPI, Uvicorn, Pydantic v2
-
-Database: PostgreSQL with pgvector (Docker Compose), psycopg
-
-Document Parsing: pypdf
-
-Testing: pytest
-
-Project Structure
-
+```text
 fde-ops-copilot/
 ├── app/
 │   ├── __init__.py
-│   ├── contracts.py      # Pydantic v2 normalizers & batch splitter
-│   ├── db.py             # Parameterized psycopg helpers (upsert & quarantine)
+│   ├── contracts.py      # Pydantic v2 normalizers + batch splitter
+│   ├── db.py             # Idempotent upserts + quarantine queries
 │   └── main.py           # FastAPI endpoints (/health, /ingest, /quarantine)
 ├── fixtures/
 │   ├── dirty_invoices.csv
 │   ├── generate_sample_pdf.py
 │   └── sample_ops_report.pdf
 ├── sql/
-│   └── init.sql          # Initial schema & constraints
+│   └── init.sql          # Schema + UNIQUE constraint on external_id
 ├── tests/
 │   ├── __init__.py
 │   └── test_contracts.py
-├── .env.example
-├── docker-compose.yml
 ├── Dockerfile
-└── requirements.txt
+├── docker-compose.yml
+├── requirements.txt
+└── .env.example
+```
 
+## Roadmap
 
-Roadmap
-
-[x] Phase 1 — Backend & Data Plumbing: FastAPI skeleton, Dockerized PostgreSQL (pgvector), Pydantic v2 contracts, idempotent CSV/PDF ingestion, quarantine audit endpoint.
-
-[ ] Phase 2 — Production RAG & Evaluation Harness: PDF chunking pipeline, pgvector indexing, hybrid retrieval (vector + keyword), cited /query endpoint, golden eval runner.
-
-[ ] Phase 3 — Guardrails & Agents: FastMCP integration and human-in-the-loop (HITL) guardrails.
-
-[ ] Phase 4 — Deployment & Portfolio: Google Cloud Run deployment and case study.
+- [x] **Phase 1 (Days 1–3):** FastAPI skeleton, Dockerized PostgreSQL (`pgvector`), Pydantic v2 contracts, idempotent CSV/PDF ingestion, quarantine audit endpoint
+- [ ] **Phase 2 (Days 4–7):** Multi-page PDF chunking, `pgvector` indexing, hybrid retrieval (`/query` with citations), golden eval dataset
+- [ ] **Phase 3 (Days 8–11):** FastMCP & human-in-the-loop guardrails
+- [ ] **Phase 4 (Days 12–14):** Google Cloud Run deployment & portfolio case study
