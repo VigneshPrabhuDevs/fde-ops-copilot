@@ -23,3 +23,25 @@ CREATE TABLE IF NOT EXISTS quarantined_records (
 
 CREATE INDEX IF NOT EXISTS idx_ingested_batch_id ON ingested_records(batch_id);
 CREATE INDEX IF NOT EXISTS idx_quarantined_batch_id ON quarantined_records(batch_id);
+
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE IF NOT EXISTS document_chunks (
+    id BIGSERIAL PRIMARY KEY,
+    batch_id TEXT NOT NULL,
+    source_filename TEXT NOT NULL,
+    page_number INT NOT NULL,
+    chunk_index INT NOT NULL,
+    chunk_hash TEXT NOT NULL UNIQUE,
+    content TEXT NOT NULL,
+    content_tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', content)) STORED,
+    embedding vector(768),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_chunks_hnsw_cosine
+    ON document_chunks USING hnsw (embedding vector_cosine_ops)
+    WITH (m = 16, ef_construction = 64);
+
+CREATE INDEX IF NOT EXISTS idx_document_chunks_tsv_gin
+    ON document_chunks USING gin (content_tsv);

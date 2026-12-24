@@ -7,6 +7,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
+from app.chunker import DocumentChunk
 from app.contracts import NormalizedRecord, QuarantinedRow
 
 DATABASE_URL = os.getenv(
@@ -145,3 +146,57 @@ def get_quarantine_report(
         "filter_batch_id": batch_id,
         "records": records,
     }
+
+
+def _to_vector_literal(embedding: list[float]) -> str:
+    return "[" + ",".join(f"{v:.8f}" for v in embedding) + "]"
+
+
+def upsert_document_chunks(
+    batch_id: str,
+    chunks: list[DocumentChunk],
+    embeddings: list[list[float]],
+) -> tuple[int, int]:
+    """Insert document chunks + embeddings idempotently. Returns (chunks_created, chunks_skipped)."""
+    if len(chunks) != len(embeddings):
+        raise ValueError("chunks and embeddings must have the same length")
+
+    chunks_created = 0
+    chunks_skipped = 0
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            for chunk, emb in zip(chunks, embeddings):
+                vector_literal = _to_vector_literal(emb)
+                cur.execute(
+                    """
+                    INSERT INTO document_chunks (
+                        batch_id,
+                        source_filename,
+                        page_number,
+                        chunk_index,
+                        chunk_hash,
+                        content,
+                        embedding
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s::vector)
+                    ON CONFLICT (chunk_hash) DO NOTHING
+                    RETURNING id;
+                    """,
+                    (
+                        batch_id,
+                        chunk.source_filename,
+                        chunk.page_number,
+                        chunk.chunk_index,
+                        chunk.chunk_hash,
+                        chunk.content,
+                        vector_literal,
+                    ),
+                )
+                if cur.fetchone() is not None:
+                    chunks_created += 1
+                else:
+                    chunks_skipped += 1
+        conn.commit()
+
+    return chunks_created, chunks_skipped

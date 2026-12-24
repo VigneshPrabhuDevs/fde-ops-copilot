@@ -6,15 +6,18 @@ import uuid
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from pypdf import PdfReader
 
+from app.chunker import chunk_pages
 from app.contracts import parse_csv_bytes, validate_rows
 from app.db import (
     check_health,
     get_quarantine_report,
     insert_quarantined_rows,
+    upsert_document_chunks,
     upsert_valid_records,
 )
+from app.embeddings import embed_texts
 
-app = FastAPI(title="FDE Ops Copilot API", version="0.3.0")
+app = FastAPI(title="FDE Ops Copilot API", version="0.4.0")
 
 
 @app.get("/health")
@@ -57,13 +60,24 @@ async def ingest_file(file: UploadFile = File(...)):
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Invalid PDF: {exc}") from exc
 
+        chunks = chunk_pages(source_filename=filename, pages=pages)
+        embeddings = embed_texts([c.content for c in chunks]) if chunks else []
+        chunks_created, chunks_skipped = upsert_document_chunks(
+            batch_id=batch_id,
+            chunks=chunks,
+            embeddings=embeddings,
+        )
+
         return {
             "batch_id": batch_id,
             "filename": filename,
             "file_type": "pdf",
             "page_count": len(pages),
             "total_chars_extracted": sum(len(p) for p in pages),
-            "status": "parsed_ready_for_chunking",
+            "chunks_total": len(chunks),
+            "chunks_created": chunks_created,
+            "chunks_skipped": chunks_skipped,
+            "status": "indexed_in_pgvector",
         }
 
     raise HTTPException(
