@@ -8,6 +8,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.chunker import DocumentChunk
+from app.retrieval import RetrievedChunk, fuse_rrf
 from app.contracts import NormalizedRecord, QuarantinedRow
 
 DATABASE_URL = os.getenv(
@@ -200,3 +201,61 @@ def upsert_document_chunks(
         conn.commit()
 
     return chunks_created, chunks_skipped
+
+
+def hybrid_search_chunks(
+    query_text: str,
+    query_embedding: list[float],
+    top_k: int = 5,
+    candidate_k: int = 20,
+) -> list[RetrievedChunk]:
+    """Run vector cosine + FTS keyword retrieval and merge via Reciprocal Rank Fusion."""
+    vector_literal = _to_vector_literal(query_embedding)
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    id,
+                    source_filename,
+                    page_number,
+                    chunk_index,
+                    content,
+                    1 - (embedding <=> %s::vector) AS vector_score
+                FROM document_chunks
+                WHERE embedding IS NOT NULL
+                ORDER BY embedding <=> %s::vector
+                LIMIT %s;
+                """,
+                (vector_literal, vector_literal, candidate_k),
+            )
+            vec_cols = [desc[0] for desc in (cur.description or [])]
+            vector_hits = [
+                row if isinstance(row, dict) else dict(zip(vec_cols, row))
+                for row in cur.fetchall()
+            ]
+
+            cur.execute(
+                """
+                SELECT
+                    id,
+                    source_filename,
+                    page_number,
+                    chunk_index,
+                    content,
+                    ts_rank_cd(content_tsv, plainto_tsquery('english', %s)) AS keyword_score
+                FROM document_chunks
+                WHERE content_tsv @@ plainto_tsquery('english', %s)
+                ORDER BY keyword_score DESC
+                LIMIT %s;
+                """,
+                (query_text, query_text, candidate_k),
+            )
+            kw_cols = [desc[0] for desc in (cur.description or [])]
+            keyword_hits = [
+                row if isinstance(row, dict) else dict(zip(kw_cols, row))
+                for row in cur.fetchall()
+            ]
+
+    return fuse_rrf(vector_hits=vector_hits, keyword_hits=keyword_hits, top_k=top_k)

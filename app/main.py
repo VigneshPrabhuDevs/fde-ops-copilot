@@ -92,3 +92,63 @@ def quarantine(
     limit: int = Query(default=100, ge=1, le=500),
 ):
     return get_quarantine_report(batch_id=batch_id, limit=limit)
+
+
+from pydantic import BaseModel, Field
+from app.retrieval import build_extractive_answer
+
+
+class QueryRequest(BaseModel):
+    question: str = Field(..., min_length=1)
+    top_k: int = Field(default=5, ge=1, le=20)
+
+
+class Citation(BaseModel):
+    chunk_id: int
+    source_filename: str
+    page_number: int
+    chunk_index: int
+    vector_rank: int | None
+    keyword_rank: int | None
+    vector_score: float | None
+    keyword_score: float | None
+    rrf_score: float
+    excerpt: str
+
+
+class QueryResponse(BaseModel):
+    question: str
+    answer: str
+    citations: list[Citation]
+
+
+@app.post("/query", response_model=QueryResponse)
+def query_docs(payload: QueryRequest):
+    from app.db import hybrid_search_chunks
+
+    query_vec = embed_texts([payload.question])[0]
+    hits = hybrid_search_chunks(
+        query_text=payload.question,
+        query_embedding=query_vec,
+        top_k=payload.top_k,
+    )
+    citations = [
+        Citation(
+            chunk_id=h.chunk_id,
+            source_filename=h.source_filename,
+            page_number=h.page_number,
+            chunk_index=h.chunk_index,
+            vector_rank=h.vector_rank,
+            keyword_rank=h.keyword_rank,
+            vector_score=h.vector_score,
+            keyword_score=h.keyword_score,
+            rrf_score=round(h.rrf_score, 6),
+            excerpt=h.content,
+        )
+        for h in hits
+    ]
+    return QueryResponse(
+        question=payload.question,
+        answer=build_extractive_answer(payload.question, hits),
+        citations=citations,
+    )
