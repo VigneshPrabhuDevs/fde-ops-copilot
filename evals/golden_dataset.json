@@ -1,0 +1,44 @@
+[
+  {
+    "id": "q1_vendor_sla_exact",
+    "category": "exact_keyword",
+    "question": "Acme Cloud SLA",
+    "expected_sources": [{"source_filename": "sample_ops_report.pdf", "page_number": 1}],
+    "should_abstain": false
+  },
+  {
+    "id": "q2_vendor_sla_paraphrase",
+    "category": "paraphrase",
+    "question": "What is the vendor uptime commitment percentage?",
+    "expected_sources": [{"source_filename": "sample_ops_report.pdf", "page_number": 1}],
+    "should_abstain": false
+  },
+  {
+    "id": "q3_quarantine_policy",
+    "category": "exact_keyword",
+    "question": "Quarantine Policy negative zero amounts",
+    "expected_sources": [{"source_filename": "sample_ops_report.pdf", "page_number": 2}],
+    "should_abstain": false
+  },
+  {
+    "id": "q4_unparseable_dates",
+    "category": "paraphrase",
+    "question": "How are invalid dates handled during ingestion?",
+    "expected_sources": [{"source_filename": "sample_ops_report.pdf", "page_number": 2}],
+    "should_abstain": false
+  },
+  {
+    "id": "q5_escalation_runbook",
+    "category": "exact_keyword",
+    "question": "Escalation Runbook batch_id anomalies",
+    "expected_sources": [{"source_filename": "sample_ops_report.pdf", "page_number": 3}],
+    "should_abstain": false
+  },
+  {
+    "id": "q6_negative_unanswerable",
+    "category": "negative",
+    "question": "What is the Q4 marketing budget for EMEA?",
+    "expected_sources": [],
+    "should_abstain": true
+  }
+]
