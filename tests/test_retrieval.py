@@ -16,3 +16,15 @@ def test_fuse_rrf_prioritizes_overlap_and_preserves_citations():
     assert fused[0].vector_rank == 2
     assert fused[0].keyword_rank == 1
     assert fused[0].page_number == 2
+
+
+def test_filter_relevant_chunks_drops_low_signal_rows():
+    from app.retrieval import RetrievedChunk, filter_relevant_chunks
+
+    chunks = [
+        RetrievedChunk(1, "a.pdf", 1, 0, "exact hit", None, 1, 0.05, 0.2, 0.016),
+        RetrievedChunk(2, "a.pdf", 2, 0, "semantic hit", 1, None, 0.35, None, 0.016),
+        RetrievedChunk(3, "a.pdf", 3, 0, "noise", 2, None, 0.05, None, 0.015),
+    ]
+    kept = filter_relevant_chunks(chunks, min_vector_score=0.20)
+    assert [c.chunk_id for c in kept] == [1, 2]

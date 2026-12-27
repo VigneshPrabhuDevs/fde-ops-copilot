@@ -86,3 +86,37 @@ def build_extractive_answer(question: str, chunks: list[RetrievedChunk]) -> str:
             f"[{idx}] ({chunk.source_filename}, p.{chunk.page_number}, chunk {chunk.chunk_index}) {snippet}"
         )
     return "\n".join(lines)
+
+
+def filter_relevant_chunks(
+    chunks: list[RetrievedChunk],
+    min_vector_score: float = 0.08,
+    question: str = "",
+    min_token_overlap: int = 1,
+) -> list[RetrievedChunk]:
+    """Keep chunks backed by FTS, sufficient cosine score, or lexical token overlap."""
+    import re
+
+    q_tokens = {
+        t for t in re.findall(r"[a-z0-9_]+", question.lower())
+        if len(t) > 3 and t not in {"what", "when", "where", "which", "how", "does", "for", "with", "from", "the", "and"}
+    }
+
+    kept: list[RetrievedChunk] = []
+    for chunk in chunks:
+        has_keyword = chunk.keyword_rank is not None and (chunk.keyword_score or 0.0) > 0.0
+        chunk_tokens = set(re.findall(r"[a-z0-9_]+", chunk.content.lower()))
+        overlap = len(q_tokens & chunk_tokens) if q_tokens else 0
+        has_vector = (chunk.vector_score or 0.0) >= min_vector_score and (
+            not q_tokens or overlap >= min_token_overlap
+        )
+        if has_keyword or has_vector:
+            kept.append(chunk)
+    return kept
+
+
+def build_abstention_answer(question: str) -> str:
+    return (
+        f'I cannot answer "{question}" from the indexed documents '
+        "(no chunks met the minimum relevance threshold)."
+    )

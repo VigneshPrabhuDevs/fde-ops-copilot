@@ -50,6 +50,7 @@ def main() -> int:
     recalls: list[float] = []
     rrs: list[float] = []
     latencies: list[float] = []
+    abstention_results: list[bool] = []
 
     print(f"{'ID':<28} {'CAT':<15} {'REC@3':>6} {'RR':>6} {'LAT(ms)':>8}  TOP_MATCH")
     print("-" * 88)
@@ -65,8 +66,10 @@ def main() -> int:
         top_info = f"{retrieved[0][0]}:p{retrieved[0][1]}" if retrieved else "NONE"
 
         if case.get("should_abstain"):
-            # On the tiny 3-chunk corpus without a relevance threshold yet, just report it visibly
-            print(f"{case['id']:<28} {case['category']:<15} {'N/A':>6} {'N/A':>6} {latency_ms:>8.1f}  {top_info} (check abstention)")
+            abstained_ok = bool(data.get("abstained")) and len(citations) == 0
+            status = "PASS" if abstained_ok else "FAIL"
+            abstention_results.append(abstained_ok)
+            print(f"{case['id']:<28} {case['category']:<15} {'N/A':>6} {'N/A':>6} {latency_ms:>8.1f}  abstained={status}")
             continue
 
         rec = compute_recall_at_k(retrieved, expected, k=TOP_K)
@@ -83,7 +86,9 @@ def main() -> int:
     print("-" * 88)
     print(f"Summary -> Recall@{TOP_K}: {avg_recall:.3f} | MRR: {mrr:.3f} | Avg Latency: {avg_latency:.1f} ms")
 
-    passed = avg_recall >= MIN_RECALL_AT_K and mrr >= MIN_MRR
+    abstention_ok_all = all(abstention_results)
+    print(f"Abstention checks: {sum(abstention_results)}/{len(abstention_results)} passed")
+    passed = avg_recall >= MIN_RECALL_AT_K and mrr >= MIN_MRR and abstention_ok_all
     if not passed:
         print(f"GATE FAILED (targets: Recall@{TOP_K} >= {MIN_RECALL_AT_K}, MRR >= {MIN_MRR})")
         return 1

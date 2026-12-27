@@ -1,4 +1,5 @@
 from __future__ import annotations
+import os
 
 import io
 import uuid
@@ -95,7 +96,7 @@ def quarantine(
 
 
 from pydantic import BaseModel, Field
-from app.retrieval import build_extractive_answer
+from app.retrieval import build_abstention_answer, build_extractive_answer, filter_relevant_chunks
 
 
 class QueryRequest(BaseModel):
@@ -119,6 +120,7 @@ class Citation(BaseModel):
 class QueryResponse(BaseModel):
     question: str
     answer: str
+    abstained: bool = False
     citations: list[Citation]
 
 
@@ -127,11 +129,13 @@ def query_docs(payload: QueryRequest):
     from app.db import hybrid_search_chunks
 
     query_vec = embed_texts([payload.question])[0]
-    hits = hybrid_search_chunks(
+    raw_hits = hybrid_search_chunks(
         query_text=payload.question,
         query_embedding=query_vec,
         top_k=payload.top_k,
     )
+    min_vec = float(os.getenv("MIN_VECTOR_SCORE", "0.08"))
+    hits = filter_relevant_chunks(raw_hits, min_vector_score=min_vec, question=payload.question)
     citations = [
         Citation(
             chunk_id=h.chunk_id,
@@ -147,8 +151,17 @@ def query_docs(payload: QueryRequest):
         )
         for h in hits
     ]
+    if not hits:
+        return QueryResponse(
+            question=payload.question,
+            answer=build_abstention_answer(payload.question),
+            abstained=True,
+            citations=[],
+        )
+
     return QueryResponse(
         question=payload.question,
         answer=build_extractive_answer(payload.question, hits),
+        abstained=False,
         citations=citations,
     )
