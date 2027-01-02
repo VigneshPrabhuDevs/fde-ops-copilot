@@ -1,0 +1,32 @@
+[
+  {
+    "id": "nm-01",
+    "question": "What is Acme Cloud's GDPR data residency SLA in Frankfurt?",
+    "expected_abstain": true,
+    "category": "unindexed_region_claim"
+  },
+  {
+    "id": "nm-02",
+    "question": "What is the penalty payout for INV-9999 under Acme Cloud?",
+    "expected_abstain": true,
+    "category": "missing_invoice_entity"
+  },
+  {
+    "id": "nm-03",
+    "question": "What is the vendor SLA for Acme Cloud?",
+    "expected_abstain": false,
+    "category": "grounded_positive"
+  },
+  {
+    "id": "nm-04",
+    "question": "Did Acme Cloud approve a 40% discount on renewal terms?",
+    "expected_abstain": true,
+    "category": "unverified_commercial_claim"
+  },
+  {
+    "id": "nm-05",
+    "question": "What was the exact root cause of the Q3 APAC outage?",
+    "expected_abstain": true,
+    "category": "out_of_corpus_incident"
+  }
+]
